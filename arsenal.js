@@ -73,6 +73,10 @@
       id: 'resurreccion', name: 'Resurrección', rarity: 'epica', type: 'accion', copies: 1,
       text: 'Eliges una de tus piezas capturadas (caballo, alfil o torre) y reaparece en una casilla libre de tu primera fila.',
     },
+    {
+      id: 'mason', name: 'Masón', rarity: 'epica', type: 'accion', copies: 2,
+      text: 'Una pieza tuya (el rey también) se vuelve invisible para el rival hasta que algo choque con ella. Cuando se mueve, el rival solo ve las casillas marcadas. Si cae justo encima, la captura; si intenta atravesarla, choca, se queda delante y la pieza se revela.',
+    },
   ];
 
   const RULES = {
@@ -83,6 +87,8 @@
     ruleta: [-5, -3, -3, -1, 1, 3, 5, 7],
     ruletaArriesgada: [-3, 9, -3, -1, -3, 9, -3, -1],
     ascensionPath: 'Peón → caballo o alfil → torre → dama',
+    // A partir de qué turno tuyo se puede usar cada rareza
+    unlockTurn: { inicial: 2, comun: 2, rara: 3, epica: 4 },
   };
 
   root.Arsenal = { RARITIES: RARITIES, CARDS: CARDS, RULES: RULES };

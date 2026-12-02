@@ -9,11 +9,12 @@ function randomTarget(s, id){
   const b=s.board, mine=s.playerColor[s.current];
   switch(id){
     case 'escudo': return {sq: rnd(A.ownPieces(s))};
-    case 'trampa': { const e=sqs().filter(([r,c])=>!b[r][c]); return {sq: rnd(e)}; }
+    case 'trampa': { const e=sqs().filter(([r,c])=>A.looksFree(s,r,c)); return {sq: rnd(e)}; }
+    case 'mason': return {sq: rnd(A.masonPieces(s))};
     case 'congelar': return {sq: rnd(sqs())};
     case 'enroque': { const own=A.ownPieces(s); for(let i=0;i<30;i++){ const a=rnd(own), bb=rnd(own); if(a!==bb) return {a, b:bb}; } return {}; }
     case 'posesion': return {sq: rnd(A.possessionPieces(s))};
-    case 'pedrolo': { const e=sqs().filter(([r,c])=>!b[r][c]); return {sq: rnd(e)}; }
+    case 'pedrolo': { const e=sqs().filter(([r,c])=>A.looksFree(s,r,c)); return {sq: rnd(e)}; }
     case 'resurreccion': { const ts=A.revivableTypes(s), fr=A.freeBackSquares(s); return {sq: rnd(fr), type: rnd(ts)}; }
   }
   return null;
@@ -54,7 +55,7 @@ let s=A.newGame(); assert.strictEqual(s.hands[1].length,2); assert.strictEqual(s
 assert.strictEqual(s.deck.length,Arsenal.CARDS.reduce((a,c)=>a+c.copies,0)-2*Arsenal.RULES.startingHand);
 assert(!A.cardAllowed(s,'escudo').ok,'no cards first turn');
 // Fantasma: rook through pawns
-function empty(){ const s=A.newGame(); s.board=s.board.map(r=>r.map(()=>null)); s.playerColor={1:'w',2:'b'}; s.current=1; s.turnCount={1:2,2:2}; s.hands={1:[],2:[]}; s.phase='turn'; s.cardUsed=false; s.movesLeft=1; s.movesThisTurn=0; s.queue=[]; return s; }
+function empty(){ const s=A.newGame(); s.board=s.board.map(r=>r.map(()=>null)); s.playerColor={1:'w',2:'b'}; s.current=1; s.turnCount={1:4,2:4}; s.hands={1:[],2:[]}; s.phase='turn'; s.cardUsed=false; s.movesLeft=1; s.movesThisTurn=0; s.queue=[]; return s; }
 const put=(s,sq,t,c)=>{ s.board[8-+sq[1]]['abcdefgh'.indexOf(sq[0])]={id:Math.floor(Math.random()*1e6),type:t,color:c,moved:true}; };
 const rc=sq=>[8-+sq[1],'abcdefgh'.indexOf(sq[0])];
 s=empty(); put(s,'a1','r','w'); put(s,'a3','p','w'); put(s,'a5','p','b'); put(s,'e1','k','w'); put(s,'e8','k','b'); s.hands[1]=['fantasma'];

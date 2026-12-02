@@ -155,18 +155,32 @@
   }
 
   // Casillas de los reyes que el rival podría capturar con su próximo movimiento
+  // Masón: ¿esta pieza es invisible para quien mira este dispositivo?
+  function hiddenForViewer(p) {
+    if (!p || !p.mason || !isArsenal() || state.phase === 'over') return false;
+    const viewer = handOwner() || state.current;
+    return state.playerColor[viewer] !== p.color;
+  }
+  // Tablero tal y como lo ve quien mira (sin las piezas rivales ocultas)
+  function viewedState() {
+    if (!isArsenal()) return state;
+    const board = state.board.map(function (row) { return row.map(function (p) { return hiddenForViewer(p) ? null : p; }); });
+    return Object.assign({}, state, { board: board });
+  }
+
   function threatenedKings() {
+    const vs = viewedState();
     const kings = [];
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
-        const p = state.board[r][c];
+        const p = vs.board[r][c];
         if (p && p.type === 'k') kings.push({ r: r, c: c, color: p.color });
       }
     }
     const out = {};
     for (const k of kings) {
       const enemy = k.color === 'w' ? 'b' : 'w';
-      const hit = Engine.allMoves(state, enemy).some(function (m) { return m.to[0] === k.r && m.to[1] === k.c; });
+      const hit = Engine.allMoves(vs, enemy).some(function (m) { return m.to[0] === k.r && m.to[1] === k.c; });
       if (hit) out[k.r + ',' + k.c] = true;
     }
     return out;
@@ -177,6 +191,8 @@
   const TRAP_FX_MS = 2600;
   let lastTrapCount = null;
   let trapFx = null;   // { r, c, type, color, start }
+  let lastRevealCount = null;
+  let revealFx = null; // pieza oculta que se acaba de revelar: { r, c, start }
 
   // Dibujo de la trampa de oso (vista lateral): placa, dos mandíbulas con dientes que se cierran
   const TRAP_SVG = (function () {
@@ -245,6 +261,12 @@
     const tc = state.trapCount || 0;
     if (lastTrapCount !== null && tc > lastTrapCount && state.lastTrap) startTrapFx(state.lastTrap);
     lastTrapCount = tc;
+    const rc = state.revealCount || 0;
+    if (lastRevealCount !== null && rc > lastRevealCount && state.lastReveal) {
+      revealFx = { r: state.lastReveal.r, c: state.lastReveal.c, start: Date.now() };
+      setTimeout(function () { boardEl.querySelectorAll('.a-revealed').forEach(function (n) { n.classList.remove('a-revealed'); }); }, 1850);
+    }
+    lastRevealCount = rc;
     boardEl.innerHTML = '';
     boardEl.classList.toggle('waiting', online() && !canAct());
     const flipped = isFlipped();
@@ -298,12 +320,13 @@
         const tm = trapMarks(r, c);
         if (tm) sq.appendChild(tm);
         const p = state.board[r][c];
-        if (p) {
+        if (p && !hiddenForViewer(p)) {
           const pe = document.createElement('span');
-          pe.className = 'piece ' + p.color;
+          pe.className = 'piece ' + p.color + (p.mason ? ' mason' : '');
           pe.appendChild(pieceImg(p.type, p.color));
           sq.appendChild(pe);
         }
+        if (revealFx && revealFx.r === r && revealFx.c === c && Date.now() - revealFx.start < 1800) sq.classList.add('a-revealed');
         if (trapFx && trapFx.r === r && trapFx.c === c && Date.now() - trapFx.start < TRAP_FX_MS) sq.appendChild(trapFxEl());
         boardEl.appendChild(sq);
       }
@@ -997,7 +1020,7 @@
 
   // ---------- Modo Arsenal ----------
   const A = window.ArsenalEngine;
-  const NEEDS = { escudo: 1, trampa: 1, congelar: 1, enroque: 2, posesion: 1, pedrolo: 1, resurreccion: 1 };
+  const NEEDS = { mason: 1, escudo: 1, trampa: 1, congelar: 1, enroque: 2, posesion: 1, pedrolo: 1, resurreccion: 1 };
   const ASC_NEXT = { p: ['n', 'b'], n: ['r'], b: ['r'], r: ['q'] };
   let aPick = null;        // carta de la mano seleccionada: { id, index } (index -1 = Escudo)
   let aTarget = null;      // eligiendo objetivo en el tablero: { card, picks }
@@ -1057,8 +1080,9 @@
       case 'escudo': A.ownPieces(state).forEach(add); break;
       case 'trampa':
       case 'pedrolo':
-        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (!b[r][c]) add([r, c]);
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (A.looksFree(state, r, c)) add([r, c]);
         break;
+      case 'mason': A.masonPieces(state).forEach(add); break;
       case 'resurreccion':
         if (aTarget.revType) A.freeBackSquares(state).forEach(add);
         break;
@@ -1078,7 +1102,8 @@
   }
 
   function arsenalDecorate(sq, r, c, cand) {
-    const p = state.board[r][c];
+    const real = state.board[r][c];
+    const p = hiddenForViewer(real) ? null : real;
     if (state.frozen && state.frozen.squares.some(function (s) { return s[0] === r && s[1] === c; })) sq.classList.add('a-frozen-zone');
     if (p && state.frozen && state.frozen.ids.indexOf(p.id) >= 0) sq.classList.add('a-frozen');
     if (p && state.locked && state.locked.ids.indexOf(p.id) >= 0) sq.classList.add('a-locked');
@@ -1102,6 +1127,7 @@
       const n = aTarget.picks.length;
       switch (aTarget.card) {
         case 'escudo': return 'Elige la pieza tuya que quieres proteger.';
+        case 'mason': return 'Elige la pieza tuya que quieres ocultar. Tu rival dejará de verla (tú la verás transparente).';
         case 'trampa': return 'Elige una casilla vacía para la trampa. Después nadie sabrá dónde está, ni siquiera tú.';
         case 'congelar': return 'Elige el centro de la zona de 3×3 que quieres congelar.';
         case 'enroque': return n ? 'Elige la segunda pieza del intercambio.' : 'Elige la primera pieza del intercambio.';
@@ -1193,6 +1219,8 @@
       if (discarding && it.index >= 0) el.classList.add('discardable');
       else if (!(myDecision && state.phase === 'turn' && A.cardAllowed(state, it.id).ok)) el.classList.add('unusable');
       if (aPick && aPick.index === it.index) el.classList.add('picked');
+      const nextTurn = state.turnCount[P] + (state.current === P ? 0 : 1);
+      if (nextTurn < A.unlockTurn(it.id)) el.insertAdjacentHTML('beforeend', '<span class="a-lock" title="Se puede usar a partir de tu turno ' + A.unlockTurn(it.id) + '">🔒 T' + A.unlockTurn(it.id) + '</span>');
       el.title = A.CARD[it.id].text;
       el.addEventListener('click', function () {
         if (discarding) {

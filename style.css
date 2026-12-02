@@ -1376,3 +1376,10 @@ main.game { align-items: flex-start; }
   .t-card-cap { display: none; }
   .ptable.has-card .t-fallen { margin-left: 0; flex: 1 0 100%; }
 }
+
+/* Masón: pieza oculta (su dueño la ve transparente) y destello al revelarse */
+.sq .piece.mason { opacity: 0.45; filter: drop-shadow(0 0 3px #b9a7ff); }
+.sq.a-revealed { animation: a-reveal 1.8s ease-out; }
+@keyframes a-reveal { 0%, 40% { box-shadow: inset 0 0 0 4px #ffd54a, inset 0 0 18px #ffd54a; } 100% { box-shadow: inset 0 0 0 0 transparent; } }
+/* Cartas que todavía no se pueden usar por su rareza */
+.acard .a-lock { position: absolute; top: 3px; right: 3px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 10px; line-height: 1; border-radius: 6px; padding: 2px 4px; pointer-events: none; }

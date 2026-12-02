@@ -31,7 +31,7 @@ async def main():
                 elif ph=='discard': await pg.click('#aHand .acard.discardable >> nth=0')
                 else: return
         # give current player cards and test Congelar via UI
-        await pg.evaluate("(()=>{const s=ajedrez.state; s.hands[s.current]=['congelar','fantasma','ruleta']; ajedrez.render();})()")
+        await pg.evaluate("(()=>{const s=ajedrez.state; s.turnCount[s.current]=Math.max(4,s.turnCount[s.current]); s.hands[s.current]=['congelar','fantasma','ruleta']; ajedrez.render();})()")
         await pg.click('#aHand .acard >> nth=0'); await asyncio.sleep(0.1)
         await pg.screenshot(path=SHOTS + '/a2.png')
         await pg.click('#aSelected button:has-text("Usar")'); await asyncio.sleep(0.1)
@@ -42,7 +42,7 @@ async def main():
         # rival turn: move; then my turn: ruleta
         await click_move()
         await resolve()
-        await pg.evaluate("(()=>{const s=ajedrez.state; s.hands[s.current]=['ruleta']; ajedrez.render();})()")
+        await pg.evaluate("(()=>{const s=ajedrez.state; s.turnCount[s.current]=Math.max(4,s.turnCount[s.current]); s.hands[s.current]=['ruleta']; ajedrez.render();})()")
         await pg.click("#aHand .acard >> nth=0"); print("why", await pg.inner_text('#aSelected'), await pg.evaluate("JSON.stringify([ajedrez.state.hands, ajedrez.state.current])")); print('BTN', await pg.inner_html('#aSelected .a-btns'), await pg.evaluate("JSON.stringify([ajedrez.state.phase,ajedrez.state.current,ajedrez.state.cardUsed,ajedrez.state.movesThisTurn])")); await pg.click('#aSelected button:has-text("Usar")', timeout=4000); await asyncio.sleep(1.2)
         await asyncio.sleep(0.5); await pg.screenshot(path=SHOTS + '/a4_elegir_rueda.png'); print('fase tras usar Ruleta', await pg.evaluate("ajedrez.state.phase"), 'ruedas visibles', await pg.evaluate("document.querySelectorAll('#ruletaOptions .ruleta-opt').length"))
         await pg.click('#ruletaOptions .ruleta-opt[data-wheel="arriesgada"]'); await asyncio.sleep(0.9)
@@ -58,7 +58,7 @@ async def main():
         # duplicate decision
         await click_move() if await pg.evaluate("ajedrez.state.phase")=='turn' and await pg.evaluate("ajedrez.state.current")!=None else None
         await resolve()
-        await pg.evaluate("(()=>{const s=ajedrez.state; s.hands[s.current]=['apuesta','salto']; s.deck.push('salto'); s.deck.push('enroque'); ajedrez.render();})()")
+        await pg.evaluate("(()=>{const s=ajedrez.state; s.turnCount[s.current]=Math.max(4,s.turnCount[s.current]); s.hands[s.current]=['apuesta','salto']; s.deck.push('salto'); s.deck.push('enroque'); ajedrez.render();})()")
         await pg.click('#aHand .acard >> nth=0'); print('apuesta why:', await pg.inner_text('#aSelected .why') if await pg.locator('#aSelected .why').count() else 'ok', await pg.evaluate("JSON.stringify([ajedrez.state.turnCount, ajedrez.state.current, ajedrez.state.bloodlust])")); await pg.click('#aSelected button:has-text("Usar")', timeout=4000); await asyncio.sleep(0.3)
         await pg.evaluate("document.getElementById('cardReveal').click()"); await asyncio.sleep(0.5)
         print('phase after apuesta', await pg.evaluate("ajedrez.state.phase"))

@@ -50,6 +50,113 @@
   function name(state, p) { return Engine.playerName(state, p); }
   function log(state, text) { state.log.push(text); }
   function points(cardId) { return Def.RARITIES[CARD[cardId].rarity].points; }
+
+  // Turno (propio) a partir del cual se puede usar una carta, según su rareza
+  function unlockTurn(cardId) { return (Def.RULES.unlockTurn || {})[CARD[cardId].rarity] || 2; }
+
+  // ---------- Masón: piezas ocultas ----------
+  // Una pieza con `mason` es invisible para el rival. `mason` = { unseen, forgot }: memoria del bot rival.
+  // ¿La pieza está oculta para el jugador al que le toca?
+  function hiddenFromCurrent(state, q) {
+    return !!(q && q.mason && q.color !== colorOf(state, state.current));
+  }
+  // Casilla libre a ojos del jugador al que le toca (una pieza rival oculta cuenta como libre)
+  function looksFree(state, r, c) {
+    const q = state.board[r][c];
+    return !q || hiddenFromCurrent(state, q);
+  }
+  function pieceLabel(q) { return q.mason ? 'pieza oculta' : PIECE_NAMES[q.type]; }
+  // Revela la pieza oculta de (r, c) y la aparta a una casilla libre cercana al azar
+  function displaceHidden(state, r, c) {
+    const b = state.board;
+    const q = b[r][c];
+    delete q.mason;
+    b[r][c] = null;
+    let cands = [];
+    for (let d = 1; d < 8 && !cands.length; d++) {
+      for (let rr = r - d; rr <= r + d; rr++) for (let cc = c - d; cc <= c + d; cc++) {
+        if (Math.max(Math.abs(rr - r), Math.abs(cc - c)) !== d || !inside(rr, cc) || b[rr][cc]) continue;
+        if (q.type === 'p' && (rr === 0 || rr === 7)) continue;
+        cands.push([rr, cc]);
+      }
+    }
+    const to = cands[Math.floor(Math.random() * cands.length)];
+    b[to[0]][to[1]] = q;
+    state.revealCount = (state.revealCount || 0) + 1;
+    state.lastReveal = { r: to[0], c: to[1], n: state.revealCount };
+    log(state, '👁️ Había una pieza oculta en ' + sq(r, c) + ': se revela (' + PIECE_NAMES[q.type] + ' de ' + COLOR_NAMES[q.color] + ') y se aparta a ' + sq(to[0], to[1]) + '.');
+    checkTrap(state, to[0], to[1]);
+  }
+  // Casillas que atraviesa un movimiento en línea recta (sin contar origen ni destino)
+  function pathSquares(m) {
+    const dr = m.to[0] - m.from[0], dc = m.to[1] - m.from[1];
+    if (!(dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc))) return []; // salto de caballo: no atraviesa
+    const sr = Math.sign(dr), sc = Math.sign(dc), n = Math.max(Math.abs(dr), Math.abs(dc));
+    const out = [];
+    for (let i = 1; i < n; i++) out.push([m.from[0] + sr * i, m.from[1] + sc * i]);
+    return out;
+  }
+  // ¿Choca el movimiento con una pieza oculta? Devuelve { at, stop } o null
+  function findCollision(state, m, p) {
+    const b = state.board;
+    const hid = function (q) { return hiddenFromCurrent(state, q); };
+    const castle = m.castle !== undefined;
+    let sqs;
+    if (castle) {
+      sqs = [];
+      const lo = Math.min(m.from[1], m.castle), hi = Math.max(m.from[1], m.castle);
+      for (let c = lo + 1; c < hi; c++) sqs.push([m.from[0], c]);
+    } else sqs = pathSquares(m);
+    let prev = m.from;
+    for (const s of sqs) {
+      const q = b[s[0]][s[1]];
+      if (hid(q) && !(state.buff === 'fantasma' && q.type === 'p')) return { at: s, stop: castle ? m.from : prev };
+      prev = s;
+    }
+    const t = b[m.to[0]][m.to[1]];
+    if (hid(t)) {
+      const pawnForward = p.type === 'p' && m.from[1] === m.to[1];
+      if (pawnForward || castle || isShielded(state, t)) return { at: m.to, stop: castle ? m.from : prev };
+    }
+    return null;
+  }
+  function collide(state, m, p, col) {
+    const b = state.board;
+    const fr = m.from[0], fc = m.from[1];
+    const q = b[col.at[0]][col.at[1]];
+    const who = p.mason ? 'la pieza oculta' : 'el ' + PIECE_NAMES[p.type];
+    delete q.mason;
+    const moved = col.stop[0] !== fr || col.stop[1] !== fc;
+    if (moved) {
+      b[col.stop[0]][col.stop[1]] = p;
+      b[fr][fc] = null;
+      p.moved = true;
+    }
+    if (p.mason) p.mason = { unseen: 0, forgot: false };
+    if (state.ep && state.ep.player !== state.current) state.ep = null;
+    state.revealCount = (state.revealCount || 0) + 1;
+    state.lastReveal = { r: col.at[0], c: col.at[1], n: state.revealCount };
+    log(state, '💥 ' + name(state, state.current) + ': ' + who + ' de ' + sq(fr, fc) + ' choca con una pieza oculta en ' + sq(col.at[0], col.at[1]) +
+      (moved ? ' y se queda en ' + sq(col.stop[0], col.stop[1]) : ' y no se mueve') + '. Se revela: ' + PIECE_NAMES[q.type] + ' de ' + COLOR_NAMES[q.color] + '.');
+    state.lastMove = { from: [fr, fc], to: col.stop.slice() };
+    state.lastConverted = [];
+    if (moved) checkTrap(state, col.stop[0], col.stop[1]);
+    state.movesThisTurn++;
+    state.movesLeft--;
+    if (state.movesLeft > 0 && legalMoves(state).length > 0) return true;
+    endTurn(state);
+    return true;
+  }
+  // Piezas propias que se pueden ocultar con Masón
+  function masonPieces(state) {
+    const color = colorOf(state, state.current);
+    const out = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      if (p && p.color === color && !p.mason) out.push([r, c]);
+    }
+    return out;
+  }
   function shuffle(a) {
     for (let i = a.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -245,6 +352,20 @@
     const color = colorOf(state, P);
     const second = state.buff === 'doblepaso' && state.movesThisTurn > 0;
     const buff = opts.buff !== undefined ? opts.buff : state.buff;
+    // Las piezas rivales ocultas (Masón) no se ven: se calculan los movimientos como si no estuvieran
+    const hidden = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const q = state.board[r][c];
+      if (q && q.mason && q.color !== color) { hidden.push([r, c, q]); state.board[r][c] = null; }
+    }
+    try {
+      return movesFor(state, P, color, second, buff);
+    } finally {
+      hidden.forEach(function (h) { state.board[h[0]][h[1]] = h[2]; });
+    }
+  }
+
+  function movesFor(state, P, color, second, buff) {
     let list = [];
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -337,6 +458,8 @@
     const b = state.board;
     const fr = valid.from[0], fc = valid.from[1], tr = valid.to[0], tc = valid.to[1];
     const p = b[fr][fc];
+    const col = findCollision(state, valid, p);
+    if (col) return collide(state, valid, p, col);
     if (valid.sacrifice) {
       // Se inmola contra un Pedrolo: desaparecen los dos, y no se roba carta por la pérdida
       b[tr][tc] = null;
@@ -353,6 +476,7 @@
       return true;
     }
     let captured = null;
+    const hiddenCapture = !!(b[tr][tc] && b[tr][tc].mason);
     if (valid.ep) {
       captured = removePiece(state, state.ep.pawnPos[0], state.ep.pawnPos[1]);
     } else if (b[tr][tc]) {
@@ -361,7 +485,8 @@
     b[tr][tc] = p;
     b[fr][fc] = null;
     p.moved = true;
-    let text = PIECE_NAMES[p.type] + ' ' + sq(fr, fc) + '→' + sq(tr, tc);
+    let text = pieceLabel(p) + ' ' + sq(fr, fc) + '→' + sq(tr, tc);
+    if (p.mason) p.mason = { unseen: 0, forgot: false }; // el rival ve las casillas: vuelve a saber dónde está
     if (valid.castle !== undefined) {
       const rook = b[fr][valid.castle];
       const rookTo = valid.castle === 7 ? 5 : 3;
@@ -373,12 +498,12 @@
     if (state.ep && state.ep.player !== state.current) state.ep = null;
     if (valid.possessed) text = PIECE_NAMES[p.type] + ' poseído ' + sq(fr, fc) + '→' + sq(tr, tc);
     if (valid.possessed) promo = 'q';
-    if (valid.double && !valid.possessed) state.ep = { player: state.current, pawnId: p.id, pawnPos: [tr, tc], target: [(fr + tr) / 2, fc] };
+    if (valid.double && !valid.possessed && !p.mason) state.ep = { player: state.current, pawnId: p.id, pawnPos: [tr, tc], target: [(fr + tr) / 2, fc] };
     if (p.type === 'p' && tr === (p.color === 'w' ? 0 : 7)) {
       p.type = ['q', 'r', 'b', 'n'].indexOf(promo) >= 0 ? promo : 'q';
-      text += ' (corona: ' + PIECE_NAMES[p.type] + ')';
+      if (!p.mason) text += ' (corona: ' + PIECE_NAMES[p.type] + ')';
     }
-    if (captured) text += ' — captura ' + PIECE_NAMES[captured.type];
+    if (captured) text += ' — captura ' + (hiddenCapture ? 'una pieza oculta: ' : '') + PIECE_NAMES[captured.type];
     log(state, '♟ ' + name(state, state.current) + ': ' + text + '.');
     state.lastMove = { from: [fr, fc], to: [tr, tc] };
     state.lastConverted = [];
@@ -399,6 +524,14 @@
   function startTurn(state) {
     const P = state.current;
     state.turnCount[P]++;
+    // Memoria del rival: a partir del 2.º turno sin ver moverse una pieza oculta, puede olvidarla
+    // (15 %, 30 %, 45 %... hasta 75 %). Solo lo usa el bot.
+    const mineColor = colorOf(state, P);
+    for (const row of state.board) for (const q of row) {
+      if (!q || !q.mason || q.color === mineColor) continue;
+      q.mason.unseen = (q.mason.unseen || 0) + 1;
+      if (!q.mason.forgot && q.mason.unseen >= 2 && Math.random() < Math.min(0.15 * (q.mason.unseen - 1), 0.75)) q.mason.forgot = true;
+    }
     state.cardUsed = false;
     state.buff = null;
     state.movesLeft = 1;
@@ -513,11 +646,17 @@
     }
     if (id === 'escudo' ? !state.escudo[P] : state.hands[P].indexOf(id) < 0) return { ok: false, why: 'No tienes esa carta.' };
     const card = CARD[id];
+    const need = unlockTurn(id);
+    if (state.turnCount[P] < need) {
+      const what = id === 'escudo' ? 'El Escudo se puede usar' : 'Las cartas ' + { comun: 'comunes', rara: 'raras', epica: 'épicas' }[card.rarity] + ' se pueden usar';
+      return { ok: false, why: what + ' a partir de tu turno ' + need + '.' };
+    }
     if (card.type === 'accion' && state.bloodlust === P && hasCaptureAvailable(state)) {
       return { ok: false, why: 'Sed de sangre: este turno estás obligado a capturar.' };
     }
     if (id === 'robo' && !state.hands[other(P)].length) return { ok: false, why: 'Tu rival no tiene cartas.' };
     if (id === 'posesion' && !possessionPieces(state).length) return { ok: false, why: 'No hay ninguna pieza rival que se pueda poseer.' };
+    if (id === 'mason' && !masonPieces(state).length) return { ok: false, why: 'No tienes ninguna pieza que ocultar.' };
     if (id === 'enroque' && ownPieces(state).length < 2) return { ok: false, why: 'Necesitas dos piezas.' };
     if (id === 'resurreccion') {
       if (!revivableTypes(state).length) return { ok: false, why: 'No tienes ningún caballo, alfil o torre capturado.' };
@@ -538,7 +677,7 @@
   function freeBackSquares(state) {
     const row = colorOf(state, state.current) === 'w' ? 7 : 0;
     const out = [];
-    for (let c = 0; c < 8; c++) if (!state.board[row][c]) out.push([row, c]);
+    for (let c = 0; c < 8; c++) if (looksFree(state, row, c)) out.push([row, c]);
     return out;
   }
   function newPieceId(state) {
@@ -562,7 +701,7 @@
     const out = [];
     for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
       const p = state.board[r][c];
-      if (p && p.color !== mine && p.type !== 'k' && !isShielded(state, p)) out.push([r, c]);
+      if (p && p.color !== mine && p.type !== 'k' && !p.mason && !isShielded(state, p)) out.push([r, c]);
     }
     return out;
   }
@@ -575,7 +714,7 @@
     const out = [];
     for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
       const p = state.board[r][c];
-      if (p && p.color === side && p.type !== 'k') out.push([r, c]);
+      if (p && p.color === side && p.type !== 'k' && !hiddenFromCurrent(state, p)) out.push([r, c]);
     }
     return out;
   }
@@ -620,10 +759,13 @@
         if (!t.sq || !inside(t.sq[0], t.sq[1])) return false;
         if (id === 'posesion' && !possessionPieces(state).some(function (q) { return q[0] === t.sq[0] && q[1] === t.sq[1]; })) return false;
         if (id === 'escudo' && !(b[t.sq[0]][t.sq[1]] && b[t.sq[0]][t.sq[1]].color === mine)) return false;
-        if (id === 'trampa' && (b[t.sq[0]][t.sq[1]] || state.traps.some(function (x) { return x.r === t.sq[0] && x.c === t.sq[1]; }))) return false;
+        if (id === 'trampa' && (!looksFree(state, t.sq[0], t.sq[1]) || state.traps.some(function (x) { return x.r === t.sq[0] && x.c === t.sq[1]; }))) return false;
         break;
       case 'pedrolo':
-        if (!t.sq || !inside(t.sq[0], t.sq[1]) || b[t.sq[0]][t.sq[1]]) return false;
+        if (!t.sq || !inside(t.sq[0], t.sq[1]) || !looksFree(state, t.sq[0], t.sq[1])) return false;
+        break;
+      case 'mason':
+        if (!t.sq || !inside(t.sq[0], t.sq[1]) || !masonPieces(state).some(function (q) { return q[0] === t.sq[0] && q[1] === t.sq[1]; })) return false;
         break;
       case 'resurreccion':
         if (!t.sq || !inside(t.sq[0], t.sq[1]) || revivableTypes(state).indexOf(t.type) < 0) return false;
@@ -668,7 +810,8 @@
       case 'escudo': {
         const p = b[t.sq[0]][t.sq[1]];
         state.shields.push({ id: p.id, owner: P });
-        log(state, '🛡️ El ' + PIECE_NAMES[p.type] + ' de ' + sq(t.sq[0], t.sq[1]) + ' queda protegido hasta el final del próximo turno rival.');
+        if (p.mason) log(state, '🛡️ Una pieza queda protegida hasta el final del próximo turno rival.');
+        else log(state, '🛡️ El ' + PIECE_NAMES[p.type] + ' de ' + sq(t.sq[0], t.sq[1]) + ' queda protegido hasta el final del próximo turno rival.');
         checkStuck(state);              // después de la carta, el jugador mueve
         return true;
       }
@@ -679,7 +822,8 @@
         pa.moved = true; pb.moved = true;
         state.locked = { ids: [pa.id, pb.id], player: P };   // las dos piezas enrocadas no se mueven este turno
         state.lastMove = { from: t.a, to: t.b };
-        log(state, '🔁 Intercambian su sitio el ' + PIECE_NAMES[pa.type] + ' de ' + sq(t.a[0], t.a[1]) + ' y el ' + PIECE_NAMES[pb.type] + ' de ' + sq(t.b[0], t.b[1]) + ' (no podrán moverse este turno).');
+        if (pa.mason || pb.mason) log(state, '🔁 Intercambian su sitio las piezas de ' + sq(t.a[0], t.a[1]) + ' y ' + sq(t.b[0], t.b[1]) + ' (no podrán moverse este turno).');
+        else log(state, '🔁 Intercambian su sitio el ' + PIECE_NAMES[pa.type] + ' de ' + sq(t.a[0], t.a[1]) + ' y el ' + PIECE_NAMES[pb.type] + ' de ' + sq(t.b[0], t.b[1]) + ' (no podrán moverse este turno).');
         checkStuck(state);              // después de la carta, el jugador mueve
         return true;
       }
@@ -703,6 +847,7 @@
       case 'pedrolo': {
         // Si había una trampa en esa casilla, queda enterrada
         state.traps = state.traps.filter(function (x) { return !(x.r === t.sq[0] && x.c === t.sq[1]); });
+        if (b[t.sq[0]][t.sq[1]]) displaceHidden(state, t.sq[0], t.sq[1]); // había una pieza rival oculta
         b[t.sq[0]][t.sq[1]] = { id: newPieceId(state), type: 'x', color: 'x', moved: true };
         log(state, '🪨 ' + name(state, P) + ' coloca un pedrolo en ' + sq(t.sq[0], t.sq[1]) + '.');
         checkStuck(state);              // después de la carta, el jugador mueve
@@ -711,6 +856,7 @@
       case 'resurreccion': {
         const list = state.captured[mine];
         list.splice(list.indexOf(t.type), 1);
+        if (b[t.sq[0]][t.sq[1]]) displaceHidden(state, t.sq[0], t.sq[1]); // había una pieza rival oculta
         b[t.sq[0]][t.sq[1]] = { id: newPieceId(state), type: t.type, color: mine, moved: true };
         log(state, '✨ ' + name(state, P) + ' resucita un ' + PIECE_NAMES[t.type] + ' en ' + sq(t.sq[0], t.sq[1]) + '.');
         checkTrap(state, t.sq[0], t.sq[1]);
@@ -733,8 +879,17 @@
           }
         }
         state.frozen = { ids: ids, player: other(P), squares: squares };
-        log(state, '❄️ Zona congelada alrededor de ' + sq(t.sq[0], t.sq[1]) + ': ' + ids.length + (ids.length === 1 ? ' pieza no podrá' : ' piezas no podrán') + ' moverse en el próximo turno.');
+        // en el aviso no se cuentan las piezas rivales ocultas (delataría que están ahí)
+        const seen = squares.filter(function (s) { const q = b[s[0]][s[1]]; return q && ids.indexOf(q.id) >= 0 && !hiddenFromCurrent(state, q); }).length;
+        log(state, '❄️ Zona congelada alrededor de ' + sq(t.sq[0], t.sq[1]) + ': ' + seen + (seen === 1 ? ' pieza no podrá' : ' piezas no podrán') + ' moverse en el próximo turno.');
         checkStuck(state);              // después de la carta, el jugador mueve
+        return true;
+      }
+      case 'mason': {
+        const p = b[t.sq[0]][t.sq[1]];
+        p.mason = { unseen: 0, forgot: false };
+        log(state, '🎭 ' + name(state, P) + ' oculta una de sus piezas: su rival ya no la ve.');
+        checkStuck(state);
         return true;
       }
       case 'posesion': {
@@ -780,6 +935,11 @@
         const from = p.type;
         p.type = action.to;
         state.points[P] -= ASC_POINTS;
+        if (p.mason) {
+          state.lastConverted = [];
+          log(state, '⬆️ ' + name(state, P) + ' asciende una pieza oculta.');
+          return true;
+        }
         state.lastConverted = [[action.r, action.c]];
         log(state, '⬆️ Ascenso: el ' + PIECE_NAMES[from] + ' de ' + sq(action.r, action.c) + ' pasa a ser ' + PIECE_NAMES[action.to] + '.');
         return true;
@@ -862,7 +1022,7 @@
         const names = [];
         for (const s of squares) {
           const p = removePiece(state, s[0], s[1]);
-          names.push(PIECE_NAMES[p.type] + ' (' + sq(s[0], s[1]) + ')');
+          names.push(p.mason ? 'pieza oculta' : PIECE_NAMES[p.type] + ' (' + sq(s[0], s[1]) + ')');
         }
         log(state, '🎡 Eliminadas por la Ruleta: ' + (names.length ? names.join(', ') : 'ninguna') + '.');
         state.ruleta = null;
@@ -889,9 +1049,12 @@
   }
 
   // Mejor movimiento (o pareja de movimientos con Doble paso) desde el estado dado
-  function bestMove(state, P, level, depth) {
+  function moveKey(m) { return m.from[0] + ',' + m.from[1] + '>' + m.to[0] + ',' + m.to[1]; }
+  // `allowed`: movimientos que de verdad se pueden hacer (el bot piensa sobre lo que cree que hay)
+  function bestMove(state, P, level, depth, allowed) {
     let best = null;
     for (const m of legalMoves(state)) {
+      if (allowed && !allowed[moveKey(m)]) continue;
       const s = clone(state);
       doMove(s, m, 'q');
       let sc;
@@ -907,6 +1070,14 @@
   function botView(state, P) {
     const v = clone(state);
     v.traps = v.traps.filter(function (t) { return t.owner === P; });
+    // Piezas ocultas del rival: si las recuerda, las ve; si las ha olvidado, para él no están
+    const mine = colorOf(state, P);
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const q = v.board[r][c];
+      if (!q || !q.mason || q.color === mine) continue;
+      if (q.mason.forgot) v.board[r][c] = null;
+      else delete q.mason;
+    }
     return v;
   }
 
@@ -1076,6 +1247,15 @@
     if (has('apuesta') && state.hands[P].length <= 2) {
       out.push({ action: { type: 'play', card: 'apuesta' }, score: pass + (state.hands[P].length === 1 ? 0.8 : 0.3) });
     }
+    // Masón: oculta su pieza más valiosa (sin contar el rey)
+    if (has('mason')) {
+      let bestQ = null;
+      masonPieces(view).forEach(function (q) {
+        const p = view.board[q[0]][q[1]];
+        if (p.type !== 'k' && (!bestQ || VALUES[p.type] > VALUES[view.board[bestQ[0]][bestQ[1]].type])) bestQ = q;
+      });
+      if (bestQ) out.push({ action: { type: 'play', card: 'mason', target: { sq: bestQ } }, score: base.score + 0.15 * VALUES[view.board[bestQ[0]][bestQ[1]].type] });
+    }
     // Robo: si el rival acumula cartas (después mueve igual)
     if (has('robo')) {
       const n = state.hands[other(P)].length;
@@ -1121,7 +1301,9 @@
           }
           if (best) return best.action;
         }
-        const base = bestMove(view, P, level, 1);
+        const allowed = {};
+        legalMoves(state).forEach(function (m) { allowed[moveKey(m)] = true; });
+        const base = bestMove(view, P, level, 1, allowed);
         if (canUseCards(state)) {
           let choice = null;
           // Potenciadoras: se usan si mejoran claramente la jugada
@@ -1183,6 +1365,9 @@
     ruletaCheck: ruletaCheck,
     isShielded: isShielded,
     isFrozen: isFrozen,
+    unlockTurn: unlockTurn,
+    masonPieces: masonPieces,
+    looksFree: looksFree,
     botAction: botAction,
     points: points,
   };

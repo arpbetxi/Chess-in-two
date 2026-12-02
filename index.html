@@ -11,7 +11,7 @@
   <!-- La web ya es oscura: evita que el "modo oscuro" del navegador cambie los colores (piezas negras que salían blancas) -->
   <meta name="color-scheme" content="dark">
   <!-- ?v=... obliga al navegador a descargar la versión nueva tras cada cambio -->
-  <link rel="stylesheet" href="style.css?v=20261125e">
+  <link rel="stylesheet" href="style.css?v=20261202a">
 </head>
 <body>
   <header>
@@ -195,6 +195,7 @@
         <h3>Usar cartas</h3>
         <ul>
           <li>Puedes usar <strong>1 carta por turno</strong>, y nunca en tu primer turno.</li>
+          <li>Cada rareza se desbloquea en un turno tuyo: las <strong>comunes</strong> (y el Escudo) desde el <strong>turno 2</strong>, las <strong>raras</strong> desde el <strong>3</strong> y las <strong>épicas</strong> desde el <strong>4</strong>. Puedes tenerlas en la mano antes, pero no usarlas.</li>
           <li>Cada turno tiene dos partes: primero, si quieres, <strong>una carta</strong>; después, <strong>tu movimiento</strong>.</li>
           <li><strong>Potenciadoras:</strong> cambian cómo mueven tus piezas en ese movimiento.</li>
           <li><strong>De acción:</strong> tienen su efecto al momento y después mueves igual. La única que te quita el movimiento es Apuesta.</li>
@@ -490,25 +491,25 @@
       document.write('<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"><\/script>');
     }
   </script>
-  <script src="config.js?v=20261125e"></script>
-  <script src="engine.js?v=20261125e"></script>
-  <script src="net.js?v=20261125e"></script>
-  <script src="bot.js?v=20261125e"></script>
-  <script src="arsenal.js?v=20261125e"></script>
-  <script src="arsenal-engine.js?v=20261125e"></script>
-  <script src="firebase-config.js?v=20261125e"></script>
+  <script src="config.js?v=20261202a"></script>
+  <script src="engine.js?v=20261202a"></script>
+  <script src="net.js?v=20261202a"></script>
+  <script src="bot.js?v=20261202a"></script>
+  <script src="arsenal.js?v=20261202a"></script>
+  <script src="arsenal-engine.js?v=20261202a"></script>
+  <script src="firebase-config.js?v=20261202a"></script>
   <script>
     // Las cuentas solo se cargan si hay configuración de Firebase
     // ?sincuentas en la dirección las desactiva (lo usan las pruebas)
     if (window.FIREBASE_CONFIG && !/[?&]sincuentas/.test(location.search)) {
       var fb = document.createElement('script');
       fb.type = 'module';
-      fb.src = 'firebase-backend.js?v=20261125e';
+      fb.src = 'firebase-backend.js?v=20261202a';
       document.head.appendChild(fb);
     }
   </script>
-  <script src="ui.js?v=20261125e"></script>
-  <script src="modes.js?v=20261125e"></script>
-  <script src="cuentas.js?v=20261125e"></script>
+  <script src="ui.js?v=20261202a"></script>
+  <script src="modes.js?v=20261202a"></script>
+  <script src="cuentas.js?v=20261202a"></script>
 </body>
 </html>
