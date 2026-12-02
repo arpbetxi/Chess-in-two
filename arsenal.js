@@ -54,7 +54,7 @@
       text: 'Durante el próximo turno del rival, si alguna de sus piezas puede capturar, está obligado a capturar (elige con cuál). Tampoco puede usar una carta de acción para evitarlo.',
     },
     {
-      id: 'doblepaso', name: 'Doble paso', rarity: 'rara', type: 'potenciadora', copies: 2,
+      id: 'doblepaso', name: 'Doble paso', rarity: 'rara', type: 'potenciadora', copies: 3,
       text: 'Haces dos movimientos este turno. El segundo también puede capturar, pero nunca al rey.',
     },
     {
@@ -62,15 +62,15 @@
       text: 'Eliges una pieza rival (no el rey) y durante este turno la controlas tú: en tu movimiento puedes moverla como si fuera tuya, incluso capturando piezas de su propio bando (nunca al rey). Sigue siendo del rival.',
     },
     {
-      id: 'fantasma', name: 'Fantasma', rarity: 'epica', type: 'potenciadora', copies: 4,
+      id: 'fantasma', name: 'Fantasma', rarity: 'epica', type: 'potenciadora', copies: 2,
       text: 'Este turno, tus piezas pueden atravesar peones de cualquier color (pero no terminar encima de uno salvo para capturarlo).',
     },
     {
-      id: 'congelar', name: 'Congelar', rarity: 'epica', type: 'accion', copies: 1,
+      id: 'congelar', name: 'Congelar', rarity: 'epica', type: 'accion', copies: 2,
       text: 'Eliges una zona de 3×3: ninguna pieza de esa zona puede moverse durante el próximo turno. El rey es inmune.',
     },
     {
-      id: 'resurreccion', name: 'Resurrección', rarity: 'epica', type: 'accion', copies: 1,
+      id: 'resurreccion', name: 'Resurrección', rarity: 'epica', type: 'accion', copies: 2,
       text: 'Eliges una de tus piezas capturadas (caballo, alfil o torre) y reaparece en una casilla libre de tu primera fila.',
     },
     {

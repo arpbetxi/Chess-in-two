@@ -65,7 +65,7 @@
     const q = state.board[r][c];
     return !q || hiddenFromCurrent(state, q);
   }
-  function pieceLabel(q) { return q.mason ? 'pieza oculta' : PIECE_NAMES[q.type]; }
+  function pieceLabel(q) { return q.mason ? 'Masón' : PIECE_NAMES[q.type]; }
   // Revela la pieza oculta de (r, c) y la aparta a una casilla libre cercana al azar
   function displaceHidden(state, r, c) {
     const b = state.board;
@@ -84,7 +84,7 @@
     b[to[0]][to[1]] = q;
     state.revealCount = (state.revealCount || 0) + 1;
     state.lastReveal = { r: to[0], c: to[1], n: state.revealCount };
-    log(state, '👁️ Había una pieza oculta en ' + sq(r, c) + ': se revela (' + PIECE_NAMES[q.type] + ' de ' + COLOR_NAMES[q.color] + ') y se aparta a ' + sq(to[0], to[1]) + '.');
+    log(state, '👁️ Había un Masón en ' + sq(r, c) + ': se revela (' + PIECE_NAMES[q.type] + ' de ' + COLOR_NAMES[q.color] + ') y se aparta a ' + sq(to[0], to[1]) + '.');
     checkTrap(state, to[0], to[1]);
   }
   // Casillas que atraviesa un movimiento en línea recta (sin contar origen ni destino)
@@ -124,7 +124,7 @@
     const b = state.board;
     const fr = m.from[0], fc = m.from[1];
     const q = b[col.at[0]][col.at[1]];
-    const who = p.mason ? 'la pieza oculta' : 'el ' + PIECE_NAMES[p.type];
+    const who = p.mason ? 'el Masón' : 'el ' + PIECE_NAMES[p.type];
     delete q.mason;
     const moved = col.stop[0] !== fr || col.stop[1] !== fc;
     if (moved) {
@@ -136,7 +136,7 @@
     if (state.ep && state.ep.player !== state.current) state.ep = null;
     state.revealCount = (state.revealCount || 0) + 1;
     state.lastReveal = { r: col.at[0], c: col.at[1], n: state.revealCount };
-    log(state, '💥 ' + name(state, state.current) + ': ' + who + ' de ' + sq(fr, fc) + ' choca con una pieza oculta en ' + sq(col.at[0], col.at[1]) +
+    log(state, '💥 ' + name(state, state.current) + ': ' + who + ' de ' + sq(fr, fc) + ' choca con un Masón en ' + sq(col.at[0], col.at[1]) +
       (moved ? ' y se queda en ' + sq(col.stop[0], col.stop[1]) : ' y no se mueve') + '. Se revela: ' + PIECE_NAMES[q.type] + ' de ' + COLOR_NAMES[q.color] + '.');
     state.lastMove = { from: [fr, fc], to: col.stop.slice() };
     state.lastConverted = [];
@@ -358,11 +358,32 @@
       const q = state.board[r][c];
       if (q && q.mason && q.color !== color) { hidden.push([r, c, q]); state.board[r][c] = null; }
     }
+    let list;
     try {
-      return movesFor(state, P, color, second, buff);
+      list = movesFor(state, P, color, second, buff);
     } finally {
       hidden.forEach(function (h) { state.board[h[0]][h[1]] = h[2]; });
     }
+    // Excepción: un peón que tiene un Masón en diagonal sí ve que puede capturarlo
+    if (hidden.length) {
+      const dir = color === 'w' ? -1 : 1;
+      const extra = [];
+      hidden.forEach(function (h) {
+        const t = h[2];
+        if (isShielded(state, t) || (second && t.type === 'k')) return;
+        for (const dc of [-1, 1]) {
+          const fr = h[0] - dir, fc = h[1] + dc;
+          if (!inside(fr, fc)) continue;
+          const p = state.board[fr][fc];
+          if (p && p.type === 'p' && p.color === color && !isFrozen(state, P, p)) extra.push({ from: [fr, fc], to: [h[0], h[1]], capture: true });
+        }
+      });
+      if (extra.length) {
+        list = list.concat(extra);
+        if (state.bloodlust === P) list = list.filter(function (m) { return m.capture; });
+      }
+    }
+    return list;
   }
 
   function movesFor(state, P, color, second, buff) {
@@ -503,7 +524,7 @@
       p.type = ['q', 'r', 'b', 'n'].indexOf(promo) >= 0 ? promo : 'q';
       if (!p.mason) text += ' (corona: ' + PIECE_NAMES[p.type] + ')';
     }
-    if (captured) text += ' — captura ' + (hiddenCapture ? 'una pieza oculta: ' : '') + PIECE_NAMES[captured.type];
+    if (captured) text += ' — captura ' + (hiddenCapture ? 'un Masón: ' : '') + PIECE_NAMES[captured.type];
     log(state, '♟ ' + name(state, state.current) + ': ' + text + '.');
     state.lastMove = { from: [fr, fc], to: [tr, tc] };
     state.lastConverted = [];
@@ -937,7 +958,7 @@
         state.points[P] -= ASC_POINTS;
         if (p.mason) {
           state.lastConverted = [];
-          log(state, '⬆️ ' + name(state, P) + ' asciende una pieza oculta.');
+          log(state, '⬆️ ' + name(state, P) + ' asciende un Masón.');
           return true;
         }
         state.lastConverted = [[action.r, action.c]];
@@ -1022,7 +1043,7 @@
         const names = [];
         for (const s of squares) {
           const p = removePiece(state, s[0], s[1]);
-          names.push(p.mason ? 'pieza oculta' : PIECE_NAMES[p.type] + ' (' + sq(s[0], s[1]) + ')');
+          names.push(p.mason ? 'Masón' : PIECE_NAMES[p.type] + ' (' + sq(s[0], s[1]) + ')');
         }
         log(state, '🎡 Eliminadas por la Ruleta: ' + (names.length ? names.join(', ') : 'ninguna') + '.');
         state.ruleta = null;

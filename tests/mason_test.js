@@ -67,6 +67,12 @@ assert(!A.masonPieces(s).some(q=>q[0]===7&&q[1]===0),'ya oculta'); pass(s); pass
 // el registro no dice qué pieza es
 s=empty(); kings(s); put(s,'c3','n','w'); hideWhite(s,'c3'); assert(A.apply(s,{type:'move',from:rc('c3'),to:rc('e4')},1)); assert(!/caballo/.test(s.log[s.log.length-1]),'log anónimo');
 
+// peón con un Masón en diagonal: ve la captura y la hace
+s=empty(); kings(s); put(s,'d5','n','w'); put(s,'e6','p','b'); hideWhite(s,'d5'); pass(s);
+assert(A.legalMovesFrom(s,...rc('e6')).some(m=>m.capture&&m.to[0]===rc('d5')[0]&&m.to[1]===3),'captura en diagonal visible');
+assert(A.apply(s,{type:'move',from:rc('e6'),to:rc('d5')},2)); assert(at(s,'d5').type==='p'&&at(s,'d5').color==='b');
+assert(s.log.some(l=>/captura un Masón: caballo/.test(l)),'el registro dice Masón');
+
 // ---- Memoria del bot ----
 s=empty(); kings(s); put(s,'a4','r','w'); hideWhite(s,'a4'); pass(s); // turno del negro: unseen=1
 assert.strictEqual(at(s,'a4').mason.unseen,1); assert(!at(s,'a4').mason.forgot,'el primer turno se acuerda seguro');
